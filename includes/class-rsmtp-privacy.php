@@ -128,7 +128,8 @@ class RSMTP_Privacy {
      * Suggested privacy policy text.
      */
     public static function add_policy_text() {
-        if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
+        // Core accepts policy text only on wp-admin screens; admin_init also fires for AJAX and CLI.
+        if ( ! function_exists( 'wp_add_privacy_policy_content' ) || ! is_admin() || wp_doing_ajax() ) {
             return;
         }
         wp_add_privacy_policy_content(
