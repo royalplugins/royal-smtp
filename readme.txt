@@ -2,9 +2,9 @@
 Contributors: royalpluginsteam
 Tags: smtp, email, sendgrid, brevo, mailgun
 Requires at least: 5.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,7 +30,7 @@ Royal SMTP is a lightweight, simple-to-configure email plugin that ensures your 
 * Test email functionality to verify configuration
 * Email logging with configurable retention
 * Clean, modern admin interface
-* Secure credential storage
+* API keys and passwords can be set in wp-config.php instead of the database
 
 = Gmail / Google Workspace =
 
@@ -62,9 +62,9 @@ For most users, we recommend SendGrid, Brevo, or Mailgun as they offer free tier
 3. For API mailers, verify your account is not in sandbox mode
 4. For SMTP, check that your hosting provider allows outgoing SMTP connections
 
-= Are my credentials secure? =
+= How are my API keys and passwords stored? =
 
-Yes, all sensitive credentials are stored in your WordPress database using WordPress's standard options system. We recommend using strong, unique API keys and never sharing your credentials.
+API keys and the SMTP password are kept in their own database option, which WordPress does not load on every page, and the settings screen never shows a saved value. For the strongest setup, define them in wp-config.php instead, for example define( 'RSMTP_SENDGRID_API_KEY', '...' ); the constants are RSMTP_SENDGRID_API_KEY, RSMTP_BREVO_API_KEY, RSMTP_MAILGUN_API_KEY, RSMTP_RESEND_API_KEY, RSMTP_SMTPCOM_API_KEY and RSMTP_SMTP_PASSWORD.
 
 == Screenshots ==
 
@@ -72,6 +72,14 @@ Yes, all sensitive credentials are stored in your WordPress database using WordP
 2. Email log showing sent and failed emails
 
 == Changelog ==
+
+= 1.0.2 =
+* New: Attachments are sent with the SendGrid, Brevo, Mailgun, Resend and SMTP.com mailers.
+* New: API keys and passwords can be set in wp-config.php and are stored apart from other settings.
+* New: The WordPress personal data export and erase tools now cover the email log.
+* New: A warning shows when the chosen mailer is not fully set up.
+* Enhancement: Settings are checked before they are saved.
+* Fix: Emails cancelled by another plugin are no longer sent.
 
 = 1.0.1 =
 * New: Delete Data on Uninstall setting controls whether settings and the email log are removed when the plugin is deleted.
@@ -85,6 +93,9 @@ Yes, all sensitive credentials are stored in your WordPress database using WordP
 * Test email functionality
 
 == Upgrade Notice ==
+
+= 1.0.2 =
+Adds attachments on API mailers, wp-config.php credentials and personal data tools.
 
 = 1.0.1 =
 Fixes custom email headers and HTML emails on API mailers.

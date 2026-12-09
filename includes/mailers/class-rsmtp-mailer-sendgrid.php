@@ -55,7 +55,7 @@ class RSMTP_Mailer_SendGrid extends RSMTP_Mailer {
                 'description' => sprintf(
                     /* translators: %s: SendGrid API keys URL */
                     __( 'Get your API key from %s', 'royal-smtp' ),
-                    '<a href="https://app.sendgrid.com/settings/api_keys" target="_blank">SendGrid Dashboard</a>'
+                    '<a href="https://app.sendgrid.com/settings/api_keys" target="_blank" rel="noopener noreferrer">SendGrid Dashboard</a>'
                 ),
             ),
         );
@@ -68,7 +68,7 @@ class RSMTP_Mailer_SendGrid extends RSMTP_Mailer {
      */
     public function is_configured() {
         $api_key = rsmtp_get_settings( 'sendgrid_api_key' );
-        return ! empty( $api_key );
+        return '' !== (string) $api_key;
     }
 
     /**
@@ -158,6 +158,20 @@ class RSMTP_Mailer_SendGrid extends RSMTP_Mailer {
         // Custom headers, such as one-click unsubscribe
         if ( ! empty( $headers['custom'] ) ) {
             $body['headers'] = $headers['custom'];
+        }
+
+        // Attachments
+        $files = $this->read_attachments( $atts );
+        if ( is_wp_error( $files ) ) {
+            return $files;
+        }
+        foreach ( $files as $file ) {
+            $body['attachments'][] = array(
+                'content'     => base64_encode( $file['content'] ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- the API takes file content as base64.
+                'filename'    => $file['filename'],
+                'type'        => $file['type'],
+                'disposition' => 'attachment',
+            );
         }
 
         // Make API request

@@ -55,7 +55,7 @@ class RSMTP_Mailer_Resend extends RSMTP_Mailer {
                 'description' => sprintf(
                     /* translators: %s: Resend API keys URL */
                     __( 'Get your API key from %s', 'royal-smtp' ),
-                    '<a href="https://resend.com/api-keys" target="_blank">Resend Dashboard</a>'
+                    '<a href="https://resend.com/api-keys" target="_blank" rel="noopener noreferrer">Resend Dashboard</a>'
                 ),
             ),
         );
@@ -68,7 +68,7 @@ class RSMTP_Mailer_Resend extends RSMTP_Mailer {
      */
     public function is_configured() {
         $api_key = rsmtp_get_settings( 'resend_api_key' );
-        return ! empty( $api_key );
+        return '' !== (string) $api_key;
     }
 
     /**
@@ -134,6 +134,19 @@ class RSMTP_Mailer_Resend extends RSMTP_Mailer {
         // Custom headers, such as one-click unsubscribe
         if ( ! empty( $headers['custom'] ) ) {
             $body['headers'] = $headers['custom'];
+        }
+
+        // Attachments
+        $files = $this->read_attachments( $atts );
+        if ( is_wp_error( $files ) ) {
+            return $files;
+        }
+        foreach ( $files as $file ) {
+            $body['attachments'][] = array(
+                'content'      => base64_encode( $file['content'] ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- the API takes file content as base64.
+                'filename'     => $file['filename'],
+                'content_type' => $file['type'],
+            );
         }
 
         // Make API request

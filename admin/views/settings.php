@@ -83,10 +83,24 @@ $mailers        = RSMTP_Core::instance()->get_mailers();
 
                                     switch ( $field['type'] ) {
                                         case 'password':
-                                            $display_value = RSMTP_Admin::mask_value( $value );
-                                            ?>
-                                            <input type="password" name="<?php echo esc_attr( $field_id ); ?>" id="<?php echo esc_attr( $field_id ); ?>" class="regular-text" value="<?php echo esc_attr( $display_value ); ?>" placeholder="<?php echo esc_attr( $field['placeholder'] ?? '' ); ?>" autocomplete="new-password">
-                                            <?php
+                                            // The saved value is never printed; the field only says whether one exists.
+                                            if ( null !== rsmtp_secret_constant_value( $field_id ) ) :
+                                                ?>
+                                                <input type="password" id="<?php echo esc_attr( $field_id ); ?>" class="regular-text" value="" placeholder="<?php esc_attr_e( 'Set in wp-config.php', 'royal-smtp' ); ?>" disabled>
+                                                <?php
+                                            else :
+                                                $is_saved = '' !== (string) $value;
+                                                ?>
+                                                <input type="password" name="<?php echo esc_attr( $field_id ); ?>" id="<?php echo esc_attr( $field_id ); ?>" class="regular-text" value="" placeholder="<?php echo esc_attr( $is_saved ? __( 'Saved. Leave blank to keep it.', 'royal-smtp' ) : ( $field['placeholder'] ?? '' ) ); ?>" autocomplete="new-password">
+                                                <?php if ( $is_saved ) : ?>
+                                                    <br>
+                                                    <label>
+                                                        <input type="checkbox" name="rsmtp_remove_secret[]" value="<?php echo esc_attr( $field_id ); ?>">
+                                                        <?php esc_html_e( 'Remove the saved value', 'royal-smtp' ); ?>
+                                                    </label>
+                                                <?php endif; ?>
+                                                <?php
+                                            endif;
                                             break;
 
                                         case 'select':

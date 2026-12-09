@@ -62,12 +62,12 @@ class RSMTP_Logger {
         $data = wp_parse_args( $data, $defaults );
 
         // Sanitize data
-        $data['to_email']      = sanitize_email( $data['to_email'] );
+        $data['to_email']      = implode( ', ', self::split_addresses( $data['to_email'] ) );
         $data['subject']       = sanitize_text_field( $data['subject'] );
         $data['status']        = sanitize_key( $data['status'] );
         $data['mailer']        = sanitize_key( $data['mailer'] );
-        $data['error_message'] = $data['error_message'] ? sanitize_textarea_field( $data['error_message'] ) : null;
-        $data['headers']       = $data['headers'] ? sanitize_textarea_field( $data['headers'] ) : null;
+        $data['error_message'] = $data['error_message'] ? sanitize_textarea_field( RSMTP_Mailer::redact( $data['error_message'] ) ) : null;
+        $data['headers']       = null; // Headers (including Bcc) are not kept: nothing shows them.
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $result = $wpdb->insert(
@@ -82,6 +82,28 @@ class RSMTP_Logger {
         }
 
         return false;
+    }
+
+    /**
+     * Bare, lower-cased, valid addresses from a recipient list ("a@x.com, Name <b@y.com>" or an array).
+     *
+     * @param string|array $list Recipients.
+     * @return string[]
+     */
+    public static function split_addresses( $list ) {
+        $parts = is_array( $list ) ? $list : preg_split( '/[,;]/', (string) $list );
+        $out   = array();
+        foreach ( $parts as $part ) {
+            $part = trim( (string) preg_replace( '/\([^()]*\)/', '', (string) $part ) );
+            if ( preg_match_all( '/<([^<>]+)>/', $part, $m ) ) {
+                $part = end( $m[1] );
+            }
+            $part = strtolower( sanitize_email( $part ) );
+            if ( '' !== $part && is_email( $part ) && ! in_array( $part, $out, true ) ) {
+                $out[] = $part;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -123,8 +145,9 @@ class RSMTP_Logger {
         $where_sql = implode( ' AND ', $where );
         $orderby   = in_array( $args['orderby'], array( 'created_at', 'to_email', 'subject', 'status', 'mailer' ), true ) ? $args['orderby'] : 'created_at';
         $order     = strtoupper( $args['order'] ) === 'ASC' ? 'ASC' : 'DESC';
-        $offset    = ( absint( $args['page'] ) - 1 ) * absint( $args['per_page'] );
-        $limit     = absint( $args['per_page'] );
+        $limit     = max( 1, min( 1000, absint( $args['per_page'] ) ) );
+        $page      = max( 1, min( 100000, absint( $args['page'] ) ) ); // The log holds at most 1000 rows.
+        $offset    = ( $page - 1 ) * $limit;
 
         // Get total count
         // phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- Table name from $wpdb->prefix is safe. Dynamic WHERE built from whitelisted values.
@@ -150,9 +173,9 @@ class RSMTP_Logger {
         return array(
             'logs'       => $logs,
             'total'      => (int) $total,
-            'total_pages' => ceil( $total / $args['per_page'] ),
-            'page'       => $args['page'],
-            'per_page'   => $args['per_page'],
+            'total_pages' => (int) ceil( $total / $limit ),
+            'page'       => $page,
+            'per_page'   => $limit,
         );
     }
 

@@ -26,14 +26,6 @@
 
             // Clear log
             $('#rsmtp-clear-log').on('click', this.clearLog);
-
-            // Clear password fields on focus if masked
-            $('input[type="password"]').on('focus', function() {
-                var $input = $(this);
-                if ($input.val().indexOf('****') === 0) {
-                    $input.val('');
-                }
-            });
         },
 
         /**

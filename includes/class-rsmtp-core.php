@@ -10,6 +10,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 class RSMTP_Core {
 
     /**
+     * pre_wp_mail priority for API mailers: after every ordinary callback.
+     */
+    const PRE_WP_MAIL_PRIORITY = 100000;
+
+    /**
      * Singleton instance
      *
      * @var RSMTP_Core
@@ -68,8 +73,9 @@ class RSMTP_Core {
                 add_action( 'wp_mail_succeeded', array( $this, 'log_success' ) );
                 add_action( 'wp_mail_failed', array( $this, 'log_failure' ) );
             } else {
-                // API-based mailers intercept wp_mail via pre_wp_mail (WP 5.9+)
-                add_filter( 'pre_wp_mail', array( $this, 'intercept_mail' ), 10, 2 );
+                // API-based mailers intercept wp_mail via pre_wp_mail (WP 5.9+). Late priority so any
+                // other plugin's short-circuit is seen first and the email is not sent.
+                add_filter( 'pre_wp_mail', array( $this, 'intercept_mail' ), self::PRE_WP_MAIL_PRIORITY, 2 );
             }
         }
 
@@ -156,6 +162,10 @@ class RSMTP_Core {
      * @return bool|null
      */
     public function intercept_mail( $return, $atts ) {
+        if ( null !== $return ) {
+            return $return; // Another callback already decided this email's fate.
+        }
+
         if ( ! $this->current_mailer || $this->current_mailer->uses_phpmailer() ) {
             return null; // Let WordPress handle it
         }
@@ -168,6 +178,9 @@ class RSMTP_Core {
         $atts['from_name']  = $from_name;
 
         $result = $this->current_mailer->send( $atts );
+        if ( is_wp_error( $result ) ) {
+            $result = new WP_Error( $result->get_error_code(), RSMTP_Mailer::redact( $result->get_error_message() ) );
+        }
 
         // Log the email
         $to = is_array( $atts['to'] ) ? implode( ', ', $atts['to'] ) : $atts['to'];
@@ -290,12 +303,37 @@ class RSMTP_Core {
     }
 
     /**
+     * Why the chosen mailer cannot send, or '' when it can. When it cannot, WordPress sends
+     * through the server's own mail function instead.
+     *
+     * @return string
+     */
+    public function get_setup_problem() {
+        if ( ! $this->current_mailer ) {
+            return __( 'Royal SMTP has no mailer selected, so this site is sending email through the server instead. Choose a mailer and save.', 'royal-smtp' );
+        }
+        if ( ! $this->current_mailer->is_configured() ) {
+            return sprintf(
+                /* translators: %s: mailer name */
+                __( '%s is selected but its settings are incomplete, so this site is sending email through the server instead. Fill in the missing fields and save.', 'royal-smtp' ),
+                $this->current_mailer->get_name()
+            );
+        }
+        return '';
+    }
+
+    /**
      * Send a test email
      *
      * @param string $to Recipient email.
      * @return bool|WP_Error
      */
     public function send_test_email( $to ) {
+        $problem = $this->get_setup_problem();
+        if ( '' !== $problem ) {
+            return new WP_Error( 'not_configured', $problem );
+        }
+
         $subject = sprintf(
             /* translators: %s: Site name */
             __( 'Test Email from %s', 'royal-smtp' ),
@@ -309,17 +347,25 @@ class RSMTP_Core {
             home_url()
         );
 
+        $failure = '';
+        $catch   = function ( $error ) use ( &$failure ) {
+            if ( is_wp_error( $error ) ) {
+                $failure = $error->get_error_message();
+            }
+        };
+        add_action( 'wp_mail_failed', $catch );
         $result = wp_mail( $to, $subject, $message );
+        remove_action( 'wp_mail_failed', $catch );
 
         if ( ! $result ) {
             global $phpmailer;
-            $error_message = __( 'Unknown error', 'royal-smtp' );
+            $error_message = '' !== $failure ? $failure : __( 'Unknown error', 'royal-smtp' );
 
-            if ( isset( $phpmailer ) && $phpmailer instanceof PHPMailer\PHPMailer\PHPMailer ) {
+            if ( '' === $failure && isset( $phpmailer ) && $phpmailer instanceof PHPMailer\PHPMailer\PHPMailer && '' !== $phpmailer->ErrorInfo ) {
                 $error_message = $phpmailer->ErrorInfo;
             }
 
-            return new WP_Error( 'send_failed', $error_message );
+            return new WP_Error( 'send_failed', RSMTP_Mailer::redact( $error_message ) );
         }
 
         return true;

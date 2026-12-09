@@ -55,7 +55,7 @@ class RSMTP_Mailer_SMTPcom extends RSMTP_Mailer {
                 'description' => sprintf(
                     /* translators: %s: SMTP.com API keys URL */
                     __( 'Get your API key from %s', 'royal-smtp' ),
-                    '<a href="https://my.smtp.com/settings/api" target="_blank">SMTP.com Dashboard</a>'
+                    '<a href="https://my.smtp.com/settings/api" target="_blank" rel="noopener noreferrer">SMTP.com Dashboard</a>'
                 ),
             ),
             'smtpcom_sender' => array(
@@ -75,7 +75,7 @@ class RSMTP_Mailer_SMTPcom extends RSMTP_Mailer {
     public function is_configured() {
         $api_key = rsmtp_get_settings( 'smtpcom_api_key' );
         $sender  = rsmtp_get_settings( 'smtpcom_sender' );
-        return ! empty( $api_key ) && ! empty( $sender );
+        return '' !== (string) $api_key && ! empty( $sender );
     }
 
     /**
@@ -151,12 +151,15 @@ class RSMTP_Mailer_SMTPcom extends RSMTP_Mailer {
         }
 
         // Build body content
-        $body_content = array();
-        if ( $headers['content_type'] === 'text/html' ) {
-            $body_content['html'] = isset( $atts['message'] ) ? $atts['message'] : '';
-        } else {
-            $body_content['text'] = isset( $atts['message'] ) ? $atts['message'] : '';
-        }
+        $body_content = array(
+            'parts' => array(
+                array(
+                    'type'    => 'text/html' === $headers['content_type'] ? 'text/html' : 'text/plain',
+                    'content' => isset( $atts['message'] ) ? (string) $atts['message'] : '',
+                    'charset' => 'UTF-8',
+                ),
+            ),
+        );
 
         // Build request body
         $body = array(
@@ -170,6 +173,21 @@ class RSMTP_Mailer_SMTPcom extends RSMTP_Mailer {
         // Custom headers, such as one-click unsubscribe
         if ( ! empty( $headers['custom'] ) ) {
             $body['custom_headers'] = $headers['custom'];
+        }
+
+        // Attachments
+        $files = $this->read_attachments( $atts );
+        if ( is_wp_error( $files ) ) {
+            return $files;
+        }
+        foreach ( $files as $file ) {
+            $body['body']['attachments'][] = array(
+                'content'     => base64_encode( $file['content'] ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- the API takes file content as base64.
+                'type'        => $file['type'],
+                'disposition' => 'attachment',
+                'filename'    => $file['filename'],
+                'encoding'    => 'base64',
+            );
         }
 
         // Make API request

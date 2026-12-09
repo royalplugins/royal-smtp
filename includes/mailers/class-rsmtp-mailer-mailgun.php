@@ -50,7 +50,7 @@ class RSMTP_Mailer_Mailgun extends RSMTP_Mailer {
                 'description' => sprintf(
                     /* translators: %s: Mailgun API keys URL */
                     __( 'Get your API key from %s', 'royal-smtp' ),
-                    '<a href="https://app.mailgun.com/app/account/security/api_keys" target="_blank">Mailgun Dashboard</a>'
+                    '<a href="https://app.mailgun.com/app/account/security/api_keys" target="_blank" rel="noopener noreferrer">Mailgun Dashboard</a>'
                 ),
             ),
             'mailgun_domain' => array(
@@ -80,7 +80,7 @@ class RSMTP_Mailer_Mailgun extends RSMTP_Mailer {
     public function is_configured() {
         $api_key = rsmtp_get_settings( 'mailgun_api_key' );
         $domain  = rsmtp_get_settings( 'mailgun_domain' );
-        return ! empty( $api_key ) && ! empty( $domain );
+        return '' !== (string) $api_key && ! empty( $domain );
     }
 
     /**
@@ -90,13 +90,40 @@ class RSMTP_Mailer_Mailgun extends RSMTP_Mailer {
      */
     private function get_api_url() {
         $region = rsmtp_get_settings( 'mailgun_region', 'us' );
-        $domain = rsmtp_get_settings( 'mailgun_domain' );
+        $domain = rawurlencode( (string) rsmtp_get_settings( 'mailgun_domain' ) );
 
         if ( 'eu' === $region ) {
             return 'https://api.eu.mailgun.net/v3/' . $domain . '/messages';
         }
 
         return 'https://api.mailgun.net/v3/' . $domain . '/messages';
+    }
+
+    /**
+     * Build a multipart/form-data body with the form fields and one "attachment" part per file.
+     *
+     * @param array  $fields   Form fields.
+     * @param array  $files    Files from read_attachments().
+     * @param string $boundary Boundary.
+     * @return string
+     */
+    private function multipart_body( $fields, $files, $boundary ) {
+        $clean = function ( $value ) {
+            return str_replace( array( "\r", "\n", '"', '\\' ), '', (string) $value );
+        };
+        $out = '';
+        foreach ( $fields as $name => $value ) {
+            $out .= "--{$boundary}\r\n";
+            $out .= 'Content-Disposition: form-data; name="' . $clean( $name ) . "\"\r\n\r\n";
+            $out .= (string) $value . "\r\n";
+        }
+        foreach ( $files as $file ) {
+            $out .= "--{$boundary}\r\n";
+            $out .= 'Content-Disposition: form-data; name="attachment"; filename="' . $clean( $file['filename'] ) . "\"\r\n";
+            $out .= 'Content-Type: ' . $clean( $file['type'] ) . "\r\n\r\n";
+            $out .= $file['content'] . "\r\n";
+        }
+        return $out . "--{$boundary}--\r\n";
     }
 
     /**
@@ -109,8 +136,12 @@ class RSMTP_Mailer_Mailgun extends RSMTP_Mailer {
         $api_key = rsmtp_get_settings( 'mailgun_api_key' );
         $domain  = rsmtp_get_settings( 'mailgun_domain' );
 
-        if ( empty( $api_key ) || empty( $domain ) ) {
+        if ( '' === (string) $api_key || empty( $domain ) ) {
             return new WP_Error( 'missing_credentials', __( 'Mailgun API key or domain is not configured.', 'royal-smtp' ) );
+        }
+
+        if ( ! self::is_hostname( strtolower( (string) $domain ) ) ) {
+            return new WP_Error( 'invalid_domain', __( 'The Mailgun sending domain is not a valid domain name. Enter it again in Royal SMTP settings.', 'royal-smtp' ) );
         }
 
         $headers = $this->parse_headers( isset( $atts['headers'] ) ? $atts['headers'] : array() );
@@ -169,13 +200,27 @@ class RSMTP_Mailer_Mailgun extends RSMTP_Mailer {
             $body[ 'h:' . $name ] = $value;
         }
 
-        // Make API request (Mailgun uses form-urlencoded, not JSON)
+        // Attachments
+        $files = $this->read_attachments( $atts );
+        if ( is_wp_error( $files ) ) {
+            return $files;
+        }
+
+        $request_headers = array(
+            'Authorization' => 'Basic ' . base64_encode( 'api:' . $api_key ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- HTTP Basic auth.
+        );
+
+        // Form-urlencoded without files; multipart when there are files.
+        if ( $files ) {
+            $boundary                        = 'rsmtp-' . wp_generate_password( 24, false );
+            $request_headers['Content-Type'] = 'multipart/form-data; boundary=' . $boundary;
+            $body                            = $this->multipart_body( $body, $files, $boundary );
+        }
+
         $response = wp_remote_post( $this->get_api_url(), array(
             'timeout' => 30,
-            'headers' => array(
-                'Authorization' => 'Basic ' . base64_encode( 'api:' . $api_key ),
-            ),
-            'body' => $body,
+            'headers' => $request_headers,
+            'body'    => $body,
         ) );
 
         if ( is_wp_error( $response ) ) {
